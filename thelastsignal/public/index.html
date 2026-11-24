@@ -1,0 +1,173 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>THE LAST SIGNAL</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+<div class="shell">
+
+  <div class="top">
+    <div class="brand">ELECTRONAUTS · TECHNICAL OPERATIONS</div>
+    <div class="status">● MISSION SYSTEM</div>
+  </div>
+
+  <div class="hero">
+    <div class="orb"></div>
+    <h1>THE LAST <span>SIGNAL</span></h1>
+    <div class="subtitle">
+      DEEP SPACE PROTOCOL // RESTORE THE TRANSMISSION
+    </div>
+  </div>
+
+  <section id="join" class="panel">
+    <div class="eyebrow">MISSION ACCESS / 01</div>
+
+    <h2 style="margin:0 0 8px;font-size:22px">
+      Identify yourself, engineer.
+    </h2>
+
+    <p class="muted">
+      A remote research station has gone offline. Its final transmission
+      remains incomplete. Enter your Mission Access ID to access the mission
+      and investigate the system failures.
+    </p>
+
+    <input
+      id="playerId"
+      class="field"
+      placeholder="ENTER MISSION ACCESS ID"
+      autocomplete="off"
+      maxlength="40"
+    >
+
+    <button id="startBtn" class="full" onclick="start()">
+      INITIALISE MISSION ↗
+    </button>
+
+    <div id="joinMsg" class="feedback"></div>
+
+    <div class="notice">
+      One attempt per Mission Access ID. Your mission time begins when the
+      server registers your session. Your progress is saved automatically.
+    </div>
+  </section>
+
+  <section id="game" class="panel hidden">
+
+    <div class="meta">
+      <span id="playerLabel">PLAYER</span>
+      <span id="timer">00:00</span>
+    </div>
+
+    <div class="progress">
+      <div id="bar" class="bar"></div>
+    </div>
+
+    <div class="qnum" id="levelLabel">LEVEL 01 / 06</div>
+
+    <div class="question" id="question"></div>
+
+    <div class="eyebrow">ENGINEER'S RESPONSE</div>
+
+    <input
+      id="answer"
+      class="field"
+      placeholder="ENTER YOUR FINDING"
+      autocomplete="off"
+    >
+
+    <div class="row">
+      <button id="submitBtn" onclick="submitAnswer()">
+        TRANSMIT ANSWER
+      </button>
+      <span id="feedback" class="feedback"></span>
+    </div>
+
+    <div id="storyLine" class="storyline"></div>
+
+    <div class="muted" style="font-size:11px;margin-top:16px">
+      Correct responses unlock the next system. Your progress is
+      recorded by Mission Control.
+    </div>
+
+  </section>
+
+  <section id="done" class="panel hidden">
+
+    <div class="eyebrow">
+      MISSION REPORT / TRANSMISSION RESTORED
+    </div>
+
+    <h2 style="font-size:28px;margin:4px 0 8px;color:var(--green)">
+      MISSION COMPLETE
+    </h2>
+
+    <p class="muted">
+      All six challenges have been completed and your result
+      has been recorded.
+    </p>
+
+    <div id="finalStory" class="storyline" style="display:block"></div>
+
+    <div style="font-size:12px;color:var(--muted);margin-top:20px">
+      YOUR RECORDED TIME
+    </div>
+
+    <div
+      id="finalTime"
+      style="font-size:46px;font-weight:900;color:var(--cyan);margin:5px 0 20px"
+    >
+      00:00
+    </div>
+
+    <div class="notice">
+      Your result has been submitted to the organiser's report.
+      Final ranking is determined by completion time.
+    </div>
+
+  </section>
+
+  <section id="admin" class="panel hidden">
+
+    <div class="eyebrow">RESTRICTED ACCESS / ORGANISERS</div>
+
+    <h2 style="margin:0 0 8px">Mission Control</h2>
+
+    <p class="muted">
+      Organiser authentication is required to access Mission Control.
+    </p>
+
+    <input
+      id="adminPin"
+      class="field"
+      type="password"
+      placeholder="ORGANISER PASSWORD"
+    >
+
+    <button onclick="loadReport()">OPEN REPORT</button>
+
+    <div id="adminMsg" class="feedback"></div>
+    <div id="report" class="hidden"></div>
+
+  </section>
+
+  <div class="adminlink">
+    <button class="secondary" onclick="showAdmin()">
+      ORGANISER ACCESS
+    </button>
+  </div>
+
+  <div class="footer">
+    ELECTRONAUTS // DEEP SPACE PROTOCOL
+  </div>
+
+</div>
+
+<script src="app.js" defer></script>
+</body>
+</html>
