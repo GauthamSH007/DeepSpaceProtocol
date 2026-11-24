@@ -1,0 +1,27 @@
+scripts
+
+# Dependencies
+node_modules/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# Allow an example environment configuration
+!.env.example
+
+# SQLite database files
+database/*.db
+database/*.db-wal
+database/*.db-shm
+
+# Logs
+*.log
+logs/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Editor settings
+.vscode/
