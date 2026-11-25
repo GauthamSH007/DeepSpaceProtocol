@@ -53,6 +53,19 @@ function clearSessionCookie(res) {
     );
 }
 
+// Middleware: allow only authenticated organisers
+function requireAdmin(req, res, next) {
+    const token = getSessionToken(req);
+
+    if (!token || !validateAdminSession(token)) {
+        return res.status(401).json({
+            error: "Unauthorised. Please log in as an organiser."
+        });
+    }
+
+    next();
+}
+
 
 // POST /api/admin/login
 router.post("/login", (req, res) => {
@@ -121,5 +134,8 @@ router.post("/logout", (req, res) => {
         message: "Organiser logged out successfully."
     });
 });
+
+// All admin routes declared below this line require authentication
+router.use(requireAdmin);
 
 module.exports = router;
