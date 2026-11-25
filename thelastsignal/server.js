@@ -6,10 +6,14 @@ const path = require("path");
 const db = require("./database/db");
 
 const app = express();
+const adminRoutes = require("./routes/admin");
 const PORT = process.env.PORT || 3000;
 
 // Parse incoming JSON requests
 app.use(express.json({ limit: "20kb" }));
+
+// Admin authentication routes
+app.use("/api/admin", adminRoutes);
 
 // Serve frontend files from the public folder
 app.use(express.static(path.join(__dirname, "public")));
