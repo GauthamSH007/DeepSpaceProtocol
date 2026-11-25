@@ -1,7 +1,7 @@
 
 async function runTests() {
 
-    const baseURL = "http://localhost:3000/api/admin";
+    const baseURL = `${process.env.TEST_BASE_URL || "http://localhost:3000"}/api/admin`;
 
     console.log("\nTHE LAST SIGNAL — ADMIN API TESTS");
 

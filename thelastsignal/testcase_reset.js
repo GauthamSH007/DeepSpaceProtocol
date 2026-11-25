@@ -6,6 +6,7 @@ const {
 } = require("./services/admin-auth");
 
 const EVENT_ID = "last-signal";
+const BASE_URL = process.env.TEST_BASE_URL || "http://localhost:3000";
 
 let passed = 0;
 let failed = 0;
@@ -22,7 +23,7 @@ function assert(condition, message) {
 
 async function fetchRaw(path, options = {}) {
     const headers = { "Content-Type": "application/json", ...options.headers };
-    const response = await fetch(`http://localhost:3000${path}`, {
+    const response = await fetch(`${BASE_URL}${path}`, {
         ...options,
         headers
     });
@@ -38,7 +39,7 @@ async function fetchRaw(path, options = {}) {
 async function fetchWithCookie(path, options = {}, token) {
     const headers = { "Content-Type": "application/json", ...options.headers };
     if (token) headers.Cookie = `tls_admin_session=${token}`;
-    const response = await fetch(`http://localhost:3000${path}`, {
+    const response = await fetch(`${BASE_URL}${path}`, {
         ...options,
         headers
     });

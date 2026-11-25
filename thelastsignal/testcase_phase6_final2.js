@@ -4,6 +4,7 @@ const { createAdminSession, deleteAdminSession } = require("./services/admin-aut
 const { calculatePauseAwareDuration } = require("./services/duration-calculation");
 
 const EVENT_ID = "last-signal";
+const BASE_URL = process.env.TEST_BASE_URL || "http://localhost:3000";
 
 let passed = 0;
 let failed = 0;
@@ -20,7 +21,7 @@ function assert(condition, message) {
 
 async function fetchRaw(path, options = {}) {
     const headers = { "Content-Type": "application/json", ...options.headers };
-    const response = await fetch(`http://localhost:3000${path}`, { ...options, headers });
+    const response = await fetch(`${BASE_URL}${path}`, { ...options, headers });
     const text = await response.text();
     let body = null;
     try { body = JSON.parse(text); } catch (e) { body = text; }
@@ -39,7 +40,7 @@ function extractCookie(setCookie) {
 async function fetchWithCookie(path, options = {}, cookie = null) {
     const headers = { "Content-Type": "application/json", ...options.headers };
     if (cookie) headers.Cookie = `tls_participant_session=${cookie}`;
-    const response = await fetch(`http://localhost:3000${path}`, { ...options, headers });
+    const response = await fetch(`${BASE_URL}${path}`, { ...options, headers });
     const text = await response.text();
     let body = null;
     try { body = JSON.parse(text); } catch (e) { body = text; }
@@ -49,7 +50,7 @@ async function fetchWithCookie(path, options = {}, cookie = null) {
 async function fetchAdmin(path, options = {}, token = null) {
     const headers = { "Content-Type": "application/json", ...options.headers };
     if (token) headers.Cookie = `tls_admin_session=${token}`;
-    const response = await fetch(`http://localhost:3000${path}`, { ...options, headers });
+    const response = await fetch(`${BASE_URL}${path}`, { ...options, headers });
     const text = await response.text();
     let body = null;
     try { body = JSON.parse(text); } catch (e) { body = text; }
@@ -169,6 +170,49 @@ async function run() {
 
     resetDb();
 
+    // A repeated final request must not create another Level 08 submission.
+    // Keep a second registration unfinished so the event remains ACTIVE and
+    // the repeated request reaches participant-session validation normally.
+    const duplicateParticipant = registerParticipant("dupfinal", "Phase6 Duplicate Final");
+    registerParticipant("dupfinalblocker", "Phase6 Duplicate Blocker");
+    db.prepare(`UPDATE events SET status = 'ACTIVE', started_at = ? WHERE id = ?`).run(iso(0), EVENT_ID);
+    insertHistoryRecord("START", "ADMIN", iso(0));
+
+    const duplicateJoin = await fetchRaw("/api/participant/join", {
+        method: "POST",
+        body: JSON.stringify({ accessId: "dupfinal" })
+    });
+    const duplicateCookie = extractCookie(duplicateJoin.setCookie);
+    assert(duplicateJoin.status === 200, "Duplicate-final participant joins");
+
+    await completeAllLevels(duplicateCookie);
+
+    const duplicateAttempt = db.prepare(`
+        SELECT id FROM attempts WHERE event_participant_id = ?
+    `).get(duplicateParticipant.epId);
+    const firstFinalSubmissionCount = db.prepare(`
+        SELECT count(*) AS n
+        FROM submissions
+        WHERE attempt_id = ? AND normalized_answer = '723HZ'
+    `).get(duplicateAttempt.id).n;
+    assert(firstFinalSubmissionCount === 1, "Initial final submission is recorded once");
+
+    const duplicateFinal = await fetchWithCookie(
+        "/api/participant/answer",
+        { method: "POST", body: JSON.stringify({ answer: "723HZ" }) },
+        duplicateCookie
+    );
+    assert(duplicateFinal.status === 400, "Duplicate final request is rejected");
+
+    const finalSubmissionCountAfterRetry = db.prepare(`
+        SELECT count(*) AS n
+        FROM submissions
+        WHERE attempt_id = ? AND normalized_answer = '723HZ'
+    `).get(duplicateAttempt.id).n;
+    assert(finalSubmissionCountAfterRetry === 1, "Duplicate final request creates no second submission");
+
+    resetDb();
+
     // ========================================================================
     // REQUIREMENT 2: Transaction rollback on deliberate failure
     // ========================================================================
@@ -176,6 +220,73 @@ async function run() {
 
     // Test that db.transaction rolls back on error by directly testing the
     // transaction mechanism with a deliberate failure.
+    const rollbackParticipant = registerParticipant("rollback", "Rollback Test");
+    db.prepare(`UPDATE events SET status = 'ACTIVE', started_at = ? WHERE id = ?`).run(iso(0), EVENT_ID);
+    insertHistoryRecord("START", "ADMIN", iso(0));
+
+    const rollbackJoin = await fetchRaw("/api/participant/join", {
+        method: "POST",
+        body: JSON.stringify({ accessId: "rollback" })
+    });
+    const rollbackCookie = extractCookie(rollbackJoin.setCookie);
+    assert(rollbackJoin.status === 200, "Rollback participant joins");
+
+    for (const answer of ["HELP", "A", "S4", "6KHZ", "500OHM", "3000MV", "1.592KOHM"]) {
+        const response = await fetchWithCookie(
+            "/api/participant/answer",
+            { method: "POST", body: JSON.stringify({ answer }) },
+            rollbackCookie
+        );
+        if (response.status !== 200 || !response.body.correct) {
+            throw new Error(`Setup answer failed: ${JSON.stringify(response.body)}`);
+        }
+    }
+
+    const rollbackAttempt = db.prepare(`
+        SELECT id, status, current_level, duration_seconds
+        FROM attempts
+        WHERE event_participant_id = ?
+    `).get(rollbackParticipant.epId);
+    assert(rollbackAttempt.current_level === 7, "Rollback participant reaches final level");
+
+    // Abort the completion UPDATE after the route has inserted the final
+    // submission. The transaction must roll that INSERT back as well.
+    db.exec(`
+        CREATE TRIGGER phase6_abort_final_completion
+        BEFORE UPDATE OF status ON attempts
+        WHEN NEW.id = '${rollbackAttempt.id}' AND NEW.status = 'COMPLETED'
+        BEGIN
+            SELECT RAISE(ABORT, 'phase6 deliberate completion failure');
+        END;
+    `);
+
+    const failedFinal = await fetchWithCookie(
+        "/api/participant/answer",
+        { method: "POST", body: JSON.stringify({ answer: "723HZ" }) },
+        rollbackCookie
+    );
+    db.exec("DROP TRIGGER phase6_abort_final_completion");
+
+    assert(failedFinal.status === 500, "Final completion failure returns 500");
+
+    const rollbackState = db.prepare(`
+        SELECT status, current_level, completed_at, duration_seconds
+        FROM attempts
+        WHERE id = ?
+    `).get(rollbackAttempt.id);
+    assert(rollbackState.status === "IN_PROGRESS", "Failed final completion leaves attempt in progress");
+    assert(rollbackState.current_level === 7, "Failed final completion does not advance level");
+    assert(rollbackState.completed_at === null && rollbackState.duration_seconds === null, "Failed final completion stores no completion data");
+
+    const finalSubmissionCount = db.prepare(`
+        SELECT count(*) AS n
+        FROM submissions
+        WHERE attempt_id = ? AND normalized_answer = '723HZ'
+    `).get(rollbackAttempt.id).n;
+    assert(finalSubmissionCount === 0, "Final submission is rolled back with completion transaction");
+
+    resetDb();
+
     const throwInsideTransaction = true;
     let transactionRolledBack = false;
 

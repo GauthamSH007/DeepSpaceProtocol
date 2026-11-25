@@ -6,10 +6,18 @@ const {
     generateAccessId
 } = require("./services/participant-import");
 
+let passed = 0;
+let failed = 0;
+function assert(condition, description) {
+    console.log(`  ${condition ? "PASS" : "FAIL"}: ${description}`);
+    if (condition) passed++; else failed++;
+}
+
 console.log("\nTEST 1: Mission Access ID generation");
 
 console.log("Anu Maria  ->", generateAccessId("Anu Maria"));
 console.log("Rahul Thomas ->", generateAccessId("Rahul Thomas"));
+assert(generateAccessId("Anu Maria") === "anumaria", "Access IDs remove whitespace and lowercase names");
 
 
 console.log("\nTEST 2: Valid CSV import");
@@ -24,6 +32,7 @@ const rollbackTest = db.transaction(() => {
     const count = importParticipants(validCSV);
 
     console.log(`Successfully processed ${count} participants.`);
+    assert(count === 4, "Valid CSV imports all rows");
 
     // Deliberately roll back the test data
     throw new Error("ROLLBACK_TEST");
@@ -56,6 +65,7 @@ try {
 } catch (error) {
     if (error.message.includes("Duplicate Mission Access IDs")) {
         console.log("PASS: Duplicate IDs rejected.");
+        passed++;
         console.log(error.message);
     } else {
         throw error;
@@ -63,6 +73,7 @@ try {
 }
 
 
-console.log("\nALL IMPORT TESTS FINISHED.");
+console.log(`\n=== RESULTS: ${passed} passed, ${failed} failed ===`);
+if (failed) process.exitCode = 1;
 
 db.close();
