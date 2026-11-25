@@ -120,3 +120,15 @@ CREATE INDEX IF NOT EXISTS idx_event_history_event
 
 CREATE INDEX IF NOT EXISTS idx_event_questions_order
     ON event_questions(event_id, sequence_number);
+
+-- 9. ADMIN SESSIONS
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_expiry
+    ON admin_sessions(expires_at);
