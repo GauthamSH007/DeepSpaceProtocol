@@ -2,6 +2,11 @@
 const express = require("express");
 const router = express.Router();
 
+const multer = require("multer");
+const path = require("path");
+
+const { importParticipants } = require("../services/participant-import");
+
 const {
     verifyAdminPassword,
     createAdminSession,
@@ -11,6 +16,14 @@ const {
 
 const COOKIE_NAME = "tls_admin_session";
 const SESSION_MAX_AGE = 8 * 60 * 60;
+
+// Store uploaded files temporarily in memory
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 1024 * 1024 // Maximum 1 MB
+    }
+});
 
 // Read the admin session cookie
 function getSessionToken(req) {
@@ -137,5 +150,61 @@ router.post("/logout", (req, res) => {
 
 // All admin routes declared below this line require authentication
 router.use(requireAdmin);
+
+// Import participants through a CSV file
+router.post("/participants/import", (req, res, next) => {
+
+    upload.single("file")(req, res, function (error) {
+
+        if (error) {
+            return res.status(400).json({
+                error: error.code === "LIMIT_FILE_SIZE"
+                    ? "CSV file must be smaller than 1 MB."
+                    : error.message
+            });
+        }
+
+        next();
+    });
+
+}, (req, res) => {
+
+    // Check whether a file was uploaded
+    if (!req.file) {
+        return res.status(400).json({
+            error: "Please upload a CSV file."
+        });
+    }
+
+    // Accept only files with the .csv extension
+    if (path.extname(req.file.originalname).toLowerCase() !== ".csv") {
+        return res.status(400).json({
+            error: "Only CSV files are allowed."
+        });
+    }
+
+    try {
+
+        const csvContent = req.file.buffer.toString("utf8");
+
+        const importedCount = importParticipants(csvContent);
+
+        return res.json({
+            success: true,
+            importedCount,
+            message: `${importedCount} participants imported successfully.`
+        });
+
+    } catch (error) {
+
+        console.error("Participant import error:", error.message);
+
+        return res.status(400).json({
+            error: error.message
+        });
+
+    }
+
+});
 
 module.exports = router;

@@ -1,7 +1,7 @@
 scripts
 
 # Dependencies
-node_modules/
+thelastsignal/node_modules/
 
 # Environment variables and secrets
 .env
@@ -11,9 +11,9 @@ node_modules/
 !.env.example
 
 # SQLite database files
-database/*.db
-database/*.db-wal
-database/*.db-shm
+thelastsignal/database/*.db
+thelastsignal/database/*.db-wal
+thelastsignal/database/*.db-shm
 
 # Logs
 *.log
