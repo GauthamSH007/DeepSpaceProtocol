@@ -68,7 +68,7 @@
       <div id="bar" class="bar"></div>
     </div>
 
-    <div class="qnum" id="levelLabel">LEVEL 01 / 06</div>
+    <div class="qnum" id="levelLabel">LEVEL 01 / 08</div>
 
     <div class="question" id="question"></div>
 
@@ -108,7 +108,7 @@
     </h2>
 
     <p class="muted">
-      All six challenges have been completed and your result
+      All eight challenges have been completed and your result
       has been recorded.
     </p>
 
@@ -149,10 +149,33 @@
       placeholder="ORGANISER PASSWORD"
     >
 
-    <button onclick="loadReport()">OPEN REPORT</button>
+    <div style="margin:12px 0">
+      <button onclick="adminLogin()">LOG IN</button>
+      <button onclick="loadReport()">OPEN REPORT</button>
+      <button class="secondary" onclick="confirmResetParticipants()" style="margin-left:10px">RESET PARTICIPANTS</button>
+    </div>
 
+    <div id="participantCount" class="muted" style="margin:10px 0"></div>
     <div id="adminMsg" class="feedback"></div>
     <div id="report" class="hidden"></div>
+
+    <!-- Reset confirmation dialog -->
+    <div id="resetConfirm" class="hidden" style="
+      background:#0c2940; border:1px solid #245574; border-radius:10px;
+      padding:16px; margin:16px 0; color:#b8eaff; font-size:13px;
+    ">
+      <div class="muted" style="margin-bottom:12px">
+        <strong>WARNING:</strong> This will delete all participant registrations
+        and associated attempt/submission records for this event.
+      </div>
+      <div class="muted" style="margin-bottom:16px">
+        This action cannot be undone. The event must be in DRAFT status.
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button onclick="resetParticipants()" class="full" style="margin-right:8px">CONFIRM RESET</button>
+        <button onclick="cancelReset()" class="secondary">CANCEL</button>
+      </div>
+    </div>
 
   </section>
 

@@ -7,6 +7,7 @@ const db = require("./database/db");
 
 const app = express();
 const adminRoutes = require("./routes/admin");
+const participantRoutes = require("./routes/participant");
 const PORT = process.env.PORT || 3000;
 
 // Parse incoming JSON requests
@@ -14,6 +15,9 @@ app.use(express.json({ limit: "20kb" }));
 
 // Admin authentication routes
 app.use("/api/admin", adminRoutes);
+
+// Participant routes
+app.use("/api/participant", participantRoutes);
 
 // Serve frontend files from the public folder
 app.use(express.static(path.join(__dirname, "public")));

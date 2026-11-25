@@ -7,6 +7,8 @@ const path = require("path");
 
 const { importParticipants } = require("../services/participant-import");
 
+const db = require("../database/db");
+
 const {
     verifyAdminPassword,
     createAdminSession,
@@ -207,4 +209,474 @@ router.post("/participants/import", (req, res, next) => {
 
 });
 
+// Reset participants for the event (DRAFT only)
+// Deletes event_participants, attempts, submissions, and orphaned participants
+router.post("/participants/reset", (req, res) => {
+
+    const EVENT_ID = "last-signal";
+
+    try {
+
+        // Verify event exists and is in DRAFT status
+        const event = db.prepare(`SELECT id, status FROM events WHERE id = ?`).get(EVENT_ID);
+
+        if (!event) {
+            return res.status(404).json({
+                error: "Event not found."
+            });
+        }
+
+        if (event.status !== "DRAFT") {
+            return res.status(400).json({
+                error: `Participant reset is only allowed while the event is DRAFT. Current status: ${event.status}.`
+            });
+        }
+
+        const resetParticipants = db.transaction(() => {
+
+            // Step 1: Get event_participant IDs and participant IDs for this event
+            const eventParticipants = db.prepare(`
+                SELECT ep.id AS event_participant_id, ep.participant_id
+                FROM event_participants ep
+                WHERE ep.event_id = ?
+            `).all(EVENT_ID);
+
+            const epIds = eventParticipants.map(ep => ep.event_participant_id);
+            const participantIds = eventParticipants.map(ep => ep.participant_id);
+
+            let deletedSubmissions = 0;
+            let deletedAttempts = 0;
+            let deletedEventParticipants = 0;
+            let deletedParticipants = 0;
+
+            if (epIds.length > 0) {
+                const placeholders = epIds.map(() => "?").join(",");
+
+                // Step 2: Delete submissions linked to attempts of this event's participants
+                const submissionsResult = db.prepare(`
+                    DELETE FROM submissions
+                    WHERE attempt_id IN (
+                        SELECT id FROM attempts WHERE event_participant_id IN (${placeholders})
+                    )
+                `).run(...epIds);
+                deletedSubmissions = submissionsResult.changes;
+
+                // Step 3: Delete attempts for this event's participants
+                const attemptsResult = db.prepare(`
+                    DELETE FROM attempts WHERE event_participant_id IN (${placeholders})
+                `).run(...epIds);
+                deletedAttempts = attemptsResult.changes;
+
+                // Step 4: Delete event_participants for this event
+                const epResult = db.prepare(`DELETE FROM event_participants WHERE event_id = ?`).run(EVENT_ID);
+                deletedEventParticipants = epResult.changes;
+            }
+
+            // Step 5: Delete participants that were only in this event (now orphaned)
+            if (participantIds.length > 0) {
+                const pPlaceholders = participantIds.map(() => "?").join(",");
+                const participantsResult = db.prepare(`
+                    DELETE FROM participants
+                    WHERE id IN (${pPlaceholders})
+                    AND id NOT IN (SELECT participant_id FROM event_participants)
+                `).run(...participantIds);
+                deletedParticipants = participantsResult.changes;
+            }
+
+            return {
+                deletedSubmissions,
+                deletedAttempts,
+                deletedEventParticipants,
+                deletedParticipants
+            };
+        });
+
+        const result = resetParticipants();
+
+        return res.json({
+            success: true,
+            message: `Participant reset completed. ${result.deletedEventParticipants} participant registration(s) removed.`,
+            removedCount: result.deletedEventParticipants,
+            details: {
+                submissionsDeleted: result.deletedSubmissions,
+                attemptsDeleted: result.deletedAttempts,
+                eventParticipantRegistrationsDeleted: result.deletedEventParticipants,
+                participantsDeleted: result.deletedParticipants
+            }
+        });
+
+    } catch (error) {
+
+        console.error("Participant reset error:", error.message);
+
+        return res.status(500).json({
+            error: "Unable to reset participants."
+        });
+    }
+
+});
+
+// List registered participants for the event with progress details
+router.get("/participants", (req, res) => {
+
+    const EVENT_ID = "last-signal";
+
+    try {
+
+        const participants = db.prepare(`
+            SELECT
+                p.id,
+                p.full_name,
+                ep.access_id,
+                ep.registered_at,
+                a.current_level,
+                a.status AS attempt_status,
+                a.completed_at,
+                a.duration_seconds
+            FROM event_participants ep
+            JOIN participants p ON ep.participant_id = p.id
+            LEFT JOIN attempts a ON ep.id = a.event_participant_id
+            WHERE ep.event_id = ?
+            ORDER BY p.full_name
+        `).all(EVENT_ID);
+
+        const count = participants.length;
+
+        return res.json({
+            success: true,
+            eventId: EVENT_ID,
+            count,
+            participants: participants.map((p) => ({
+                id: p.id,
+                fullName: p.full_name,
+                accessId: p.access_id,
+                registeredAt: p.registered_at,
+                currentLevel: p.current_level,
+                attemptStatus: p.attempt_status,
+                completedAt: p.completed_at,
+                durationSeconds: p.duration_seconds
+            }))
+        });
+
+    } catch (error) {
+
+        console.error("Participant list error:", error.message);
+
+        return res.status(500).json({
+            error: "Unable to load participants."
+        });
+    }
+
+});
+
+// Dashboard overview
+router.get("/dashboard", (req, res) => {
+
+    const EVENT_ID = "last-signal";
+
+    try {
+
+        const event = db.prepare(`SELECT id, name, status FROM events WHERE id = ?`).get(EVENT_ID);
+
+        if (!event) {
+            return res.status(404).json({
+                error: "Event not found."
+            });
+        }
+
+        const registeredCount = db.prepare(`
+            SELECT count(*) AS n
+            FROM event_participants
+            WHERE event_id = ?
+        `).get(EVENT_ID).n;
+
+        const completedCount = db.prepare(`
+            SELECT count(*) AS n
+            FROM attempts a
+            JOIN event_participants ep ON a.event_participant_id = ep.id
+            WHERE ep.event_id = ?
+            AND a.status = 'COMPLETED'
+        `).get(EVENT_ID).n;
+
+        const progress = registeredCount > 0
+            ? Math.round((completedCount / registeredCount) * 100)
+            : 0;
+
+        return res.json({
+            success: true,
+            event: {
+                id: event.id,
+                name: event.name,
+                status: event.status
+            },
+            registeredCount,
+            completedCount,
+            progress
+        });
+
+    } catch (error) {
+
+        console.error("Dashboard error:", error.message);
+
+        return res.status(500).json({
+            error: "Unable to load dashboard."
+        });
+    }
+
+});
+
+// Event details with challenges (accepted answers excluded)
+router.get("/event", (req, res) => {
+
+    const EVENT_ID = "last-signal";
+
+    try {
+
+        const event = db.prepare(`SELECT id, name, status FROM events WHERE id = ?`).get(EVENT_ID);
+
+        if (!event) {
+            return res.status(404).json({
+                error: "Event not found."
+            });
+        }
+
+        const challenges = db.prepare(`
+            SELECT
+                eq.sequence_number,
+                q.id,
+                q.slug,
+                q.title,
+                q.prompt,
+                q.story
+            FROM event_questions eq
+            JOIN questions q ON q.id = eq.question_id
+            WHERE eq.event_id = ?
+            ORDER BY eq.sequence_number
+        `).all(EVENT_ID);
+
+        return res.json({
+            success: true,
+            event: {
+                id: event.id,
+                name: event.name,
+                status: event.status
+            },
+            challenges: challenges.map((c) => ({
+                sequenceNumber: c.sequence_number,
+                id: c.id,
+                slug: c.slug,
+                title: c.title,
+                prompt: c.prompt,
+                story: c.story
+            }))
+        });
+
+    } catch (error) {
+
+        console.error("Event details error:", error.message);
+
+        return res.status(500).json({
+            error: "Unable to load event details."
+        });
+    }
+
+});
+
+// Leaderboard: rank by completion duration, unfinished participants excluded
+router.get("/leaderboard", (req, res) => {
+
+    const EVENT_ID = "last-signal";
+
+    try {
+
+        const leaderboard = db.prepare(`
+            SELECT
+                p.full_name,
+                a.completed_at,
+                a.duration_seconds
+            FROM attempts a
+            JOIN event_participants ep ON a.event_participant_id = ep.id
+            JOIN participants p ON ep.participant_id = p.id
+            WHERE ep.event_id = ?
+            AND a.status = 'COMPLETED'
+            AND a.duration_seconds IS NOT NULL
+            ORDER BY a.duration_seconds ASC, a.completed_at ASC
+        `).all(EVENT_ID);
+
+        return res.json({
+            success: true,
+            eventId: EVENT_ID,
+            leaderboard: leaderboard.map((entry, index) => ({
+                rank: index + 1,
+                fullName: entry.full_name,
+                completedAt: entry.completed_at,
+                durationSeconds: entry.duration_seconds
+            }))
+        });
+
+    } catch (error) {
+
+        console.error("Leaderboard error:", error.message);
+
+        return res.status(500).json({
+            error: "Unable to load leaderboard."
+        });
+    }
+
+});
+
+// Helper: validate and execute an event state transition
+function transitionEvent(EVENT_ID, fromStatus, toStatus, action, actorType = "ADMIN") {
+
+    const event = db.prepare(`SELECT id, status FROM events WHERE id = ?`).get(EVENT_ID);
+
+    if (!event) {
+        throw new Error("Event not found.");
+    }
+
+    if (event.status !== fromStatus) {
+        throw new Error(
+            `Cannot ${action.toLowerCase()} event: current status is "${event.status}", expected "${fromStatus}".`
+        );
+    }
+
+    const now = new Date().toISOString();
+
+    const updateFields = {
+        ACTIVE: "started_at",
+        PAUSED: "paused_at",
+        ENDED: "ended_at"
+    };
+
+    const timestampField = updateFields[toStatus];
+
+    if (timestampField) {
+        db.prepare(`
+            UPDATE events
+            SET status = ?, ${timestampField} = ?
+            WHERE id = ? AND status = ?
+        `).run(toStatus, now, EVENT_ID, fromStatus);
+    } else {
+        db.prepare(`UPDATE events SET status = ? WHERE id = ? AND status = ?`).run(toStatus, EVENT_ID, fromStatus);
+    }
+
+    db.prepare(`
+        INSERT INTO event_state_history (event_id, action, actor_type, created_at)
+        VALUES (?, ?, ?, ?)
+    `).run(EVENT_ID, action, actorType, now);
+
+    return {
+        id: EVENT_ID,
+        status: toStatus
+    };
+}
+
+// Start event: DRAFT -> ACTIVE
+router.post("/event/start", (req, res) => {
+
+    const EVENT_ID = "last-signal";
+
+    try {
+
+        const result = transitionEvent(EVENT_ID, "DRAFT", "ACTIVE", "START");
+
+        return res.json({
+            success: true,
+            message: "Event started.",
+            event: result
+        });
+
+    } catch (error) {
+
+        console.error("Event start error:", error.message);
+
+        return res.status(400).json({
+            error: error.message
+        });
+    }
+
+});
+
+// Pause event: ACTIVE -> PAUSED
+router.post("/event/pause", (req, res) => {
+
+    const EVENT_ID = "last-signal";
+
+    try {
+
+        const result = transitionEvent(EVENT_ID, "ACTIVE", "PAUSED", "PAUSE");
+
+        return res.json({
+            success: true,
+            message: "Event paused.",
+            event: result
+        });
+
+    } catch (error) {
+
+        console.error("Event pause error:", error.message);
+
+        return res.status(400).json({
+            error: error.message
+        });
+    }
+
+});
+
+// Resume event: PAUSED -> ACTIVE
+router.post("/event/resume", (req, res) => {
+
+    const EVENT_ID = "last-signal";
+
+    try {
+
+        const result = transitionEvent(EVENT_ID, "PAUSED", "ACTIVE", "RESUME");
+
+        return res.json({
+            success: true,
+            message: "Event resumed.",
+            event: result
+        });
+
+    } catch (error) {
+
+        console.error("Event resume error:", error.message);
+
+        return res.status(400).json({
+            error: error.message
+        });
+    }
+
+});
+
+// End event: ACTIVE -> ENDED (manual organiser termination)
+// An authenticated organiser may end an ACTIVE event at any time, even when
+// participants are unfinished. Automatic completion (when every registered
+// participant finishes all eight challenges) is handled in Phase 6.
+router.post("/event/end", (req, res) => {
+
+    const EVENT_ID = "last-signal";
+
+    try {
+
+        const result = transitionEvent(EVENT_ID, "ACTIVE", "ENDED", "END");
+
+        return res.json({
+            success: true,
+            message: "Event ended manually by organiser.",
+            event: result
+        });
+
+    } catch (error) {
+
+        console.error("Event end error:", error.message);
+
+        return res.status(400).json({
+            error: error.message
+        });
+    }
+
+});
+
 module.exports = router;
+module.exports.transitionEvent = transitionEvent;

@@ -9,11 +9,13 @@ const challengeOrder = [
     "sensor-failure",
     "lost-frequency",
     "power-failure",
+    "orbital-telemetry",
+    "deep-space-link",
     "final-transmission"
 ];
 
 const createEvent = db.transaction(() => {
-    // Make sure all six challenges exist before creating the event.
+    // Make sure all eight challenges exist before creating the event.
     const findQuestion = db.prepare(`
         SELECT id, slug
         FROM questions
@@ -36,7 +38,7 @@ const createEvent = db.transaction(() => {
         VALUES (?, ?, 'DRAFT')
     `).run(eventId, "THE LAST SIGNAL");
 
-    // Assign the six challenges to this event.
+    // Assign the eight challenges to this event.
     const insertEventQuestion = db.prepare(`
         INSERT OR IGNORE INTO event_questions
         (id, event_id, question_id, sequence_number)

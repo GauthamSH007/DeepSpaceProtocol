@@ -70,8 +70,47 @@ Calculate the series resistor required to operate the indicator. Give your answe
         story: "EMERGENCY POWER RESTORED. The indicator circuit has been configured with the correct resistance. The final communication unit is accessible."
     },
     {
+        slug: "orbital-telemetry",
+        title: "LEVEL 06 / ORBITAL TELEMETRY",
+        prompt: `The orbital telemetry system has received an analogue voltage signal from a damaged spacecraft sensor.
+
+The onboard 10-bit ADC (Analog-to-Digital Converter) has the following specifications:
+
+Reference voltage: 5 V
+ADC resolution: 10 bits
+Digital reading: 614
+
+The ADC output ranges from 0 to 1023, corresponding to 0 V to 5 V.
+
+Using the formula:
+
+Vin = (ADC reading / 1023) × Vref
+
+Calculate the input voltage. Round your answer to two decimal places.`,
+        accepted: ["3", "3.0", "3.00", "3V", "3.0V", "3.00V", "3000mV", "3000MV"],
+        story: "TELEMETRY CALIBRATED. The spacecraft's sensor readings have been successfully recovered. Orbital communication systems are responding again."
+    },
+    {
+        slug: "deep-space-link",
+        title: "LEVEL 07 / DEEP SPACE LINK",
+        prompt: `The deep-space communication receiver uses a capacitor to filter unwanted high-frequency interference.
+
+The filter capacitor has the following specifications:
+
+Capacitance = 0.1 μF
+Signal frequency = 1 kHz
+
+The capacitive reactance is calculated using:
+
+Xc = 1 / (2πfC)
+
+Calculate the capacitive reactance in ohms. Round your answer to the nearest whole number.`,
+        accepted: ["1592", "1592OHM", "1592OHMS", "1.592KOHM", "1.592KOHMS"],
+        story: "FREQUENCY INTERFERENCE ISOLATED. The receiver's capacitive filter has been calibrated. The final transmission channel is now accessible."
+    },
+    {
         slug: "final-transmission",
-        title: "LEVEL 06 / FINAL TRANSMISSION",
+        title: "LEVEL 08 / FINAL TRANSMISSION",
         prompt: `The final communication unit uses an RC low-pass filter.
 
 Resistance = 2.2 kΩ
