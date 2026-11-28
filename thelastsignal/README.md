@@ -60,9 +60,9 @@ RESET EVENT is separate from recovery. After explicit confirmation, the authenti
 
 ### Participant navigation and timer
 
-Challenge history entries are display requests only. `/api/participant/session?level=N` authenticates the participant and clamps requests to the highest level unlocked in the saved attempt. Browser Back/Forward does not create attempts or submissions. The server calculates active time from the participant's persisted attempt start and event history; PAUSE/RESUME and manual END/REOPEN intervals are excluded. SQLite's timezone-naive `CURRENT_TIMESTAMP` values are interpreted as UTC when combined with ISO timestamps, avoiding host-local timezone offsets. The display is `HH:MM:SS` and refreshes from server duration snapshots after lifecycle notifications.
+Challenge history entries are display requests only. `/api/participant/session?level=N` authenticates the participant and clamps requests to the highest level unlocked in the saved attempt. Browser Back/Forward does not create attempts or submissions. The server calculates active time from the participant's persisted attempt start and event history. Both `PAUSE` → `RESUME` and manual `END` → `REOPEN` intervals are excluded from the recorded active duration. SQLite's timezone-naive `CURRENT_TIMESTAMP` values are interpreted as UTC when combined with ISO timestamps, avoiding host-local timezone offsets. The display is `HH:MM:SS` and refreshes from server duration snapshots after lifecycle notifications.
 
-Completion time is calculated from server timestamps. Both `PAUSE`→`RESUME` intervals and manual `END`→`REOPEN` intervals are excluded. For example, a participant active from 10:00–10:10, held by a manual end from 10:10–10:30, and finishing at 10:40 records 20 minutes of active time. A participant who completed before the end keeps their original recorded duration. The leaderboard remains ordered by `duration_seconds ASC`, then `completed_at ASC`.
+For example, a participant active from 10:00–10:10, held by a manual end from 10:10–10:30, and finishing at 10:40 records 20 minutes of active time. A participant who completed before the end keeps their original recorded duration. The leaderboard remains ordered by `duration_seconds ASC`, then `completed_at ASC`.
 
 ## Organiser workflow
 
