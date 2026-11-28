@@ -1,5 +1,5 @@
 
-require("dotenv").config();
+if (process.env.SKIP_DOTENV !== "1") require("dotenv").config();
 
 const express = require("express");
 const path = require("path");
@@ -21,6 +21,12 @@ app.use("/api/participant", participantRoutes);
 
 // Serve frontend files from the public folder
 app.use(express.static(path.join(__dirname, "public")));
+
+// Keep organiser navigation on its own page instead of rendering it beneath
+// the participant interface.
+app.get("/admin", (req, res) => {
+    res.sendFile(path.join(__dirname, "public", "admin.html"));
+});
 
 // Basic server and database health check
 app.get("/api/health", (req, res) => {

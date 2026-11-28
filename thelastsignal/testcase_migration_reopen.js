@@ -36,7 +36,7 @@ try {
     `);
     db.prepare("UPDATE sqlite_sequence SET seq = 12 WHERE name = 'event_state_history'").run();
 
-    check(migrateEventHistory(db) === true, "Legacy history CHECK is rebuilt to permit REOPEN");
+    check(migrateEventHistory(db) === true, "Legacy history CHECK is rebuilt to permit REOPEN and RESET");
     const preserved = db.prepare("SELECT id, event_id, action, actor_type, created_at FROM event_state_history ORDER BY id").all();
     check(preserved.length === 2 && preserved[0].action === "START" && preserved[1].actor_type === "SYSTEM",
         "All existing history rows and ids are preserved");
@@ -51,7 +51,11 @@ try {
         VALUES ('last-signal', 'REOPEN', 'ADMIN', '2030-01-01T10:30:00.000Z')`).run();
     check(db.prepare("SELECT id FROM event_state_history WHERE action='REOPEN'").get().id === 13,
         "Migrated table accepts a REOPEN / ADMIN history row");
-    check(migrateEventHistory(db) === false && db.prepare("SELECT count(*) n FROM event_state_history").get().n === 3,
+    db.prepare(`INSERT INTO event_state_history (event_id, action, actor_type, created_at)
+        VALUES ('last-signal', 'RESET', 'ADMIN', '2030-01-01T10:40:00.000Z')`).run();
+    check(db.prepare("SELECT id FROM event_state_history WHERE action='RESET'").get().id === 14,
+        "Migrated table accepts a RESET / ADMIN history row");
+    check(migrateEventHistory(db) === false && db.prepare("SELECT count(*) n FROM event_state_history").get().n === 4,
         "Migration is idempotent and leaves rows unchanged on a second run");
 
     let invalidActionRejected = false;

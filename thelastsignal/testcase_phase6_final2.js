@@ -135,6 +135,10 @@ async function run() {
     }
 
     // Submit final answers CONCURRENTLY
+    // The active-duration contract is integer seconds; ensure this integration
+    // fixture spans at least one whole second instead of relying on the former
+    // timezone parsing bug to manufacture a positive result.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
     const finalA = fetchWithCookie("/api/participant/answer", { method: "POST", body: JSON.stringify({ answer: "723HZ" }) }, cookieA);
     const finalB = fetchWithCookie("/api/participant/answer", { method: "POST", body: JSON.stringify({ answer: "723HZ" }) }, cookieB);
     const [resA, resB] = await Promise.all([finalA, finalB]);

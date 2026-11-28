@@ -319,6 +319,26 @@ async function run() {
     check(calculatePauseAwareDuration(EVENT_ID, dateAt(10, 0), dateAt(10, 0)) === 0,
         "Duration calculation never returns a negative value");
 
+    // SQLite CURRENT_TIMESTAMP is UTC text without a timezone marker. Force a
+    // non-UTC host zone to catch accidental local-time interpretation.
+    const priorTimezone = process.env.TZ;
+    process.env.TZ = "Asia/Kolkata";
+    clearHistory();
+    insertHistory("START", "ADMIN", "2030-01-01 10:00:00");
+    check(calculatePauseAwareDuration(EVENT_ID, "2030-01-01 10:00:00", "2030-01-01T10:10:00.000Z") === 10 * 60,
+        "SQLite naive UTC attempt start does not add the host timezone offset");
+
+    clearHistory();
+    insertHistory("START", "ADMIN", "2030-01-01 10:00:00");
+    insertHistory("PAUSE", "ADMIN", "2030-01-01 10:10:00");
+    insertHistory("RESUME", "ADMIN", "2030-01-01T10:40:00.000Z");
+    insertHistory("END", "ADMIN", "2030-01-01 10:50:00");
+    insertHistory("REOPEN", "ADMIN", "2030-01-01T11:20:00.000Z");
+    check(calculatePauseAwareDuration(EVENT_ID, "2030-01-01 10:00:00", "2030-01-01T11:30:00.000Z") === 30 * 60,
+        "Mixed SQLite UTC and ISO timestamps exclude repeated pause and ended intervals correctly");
+    if (priorTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = priorTimezone;
+
     deleteAdminSession(admin.sessionToken);
     console.log(`\n=== RESULTS: ${passed} passed, ${failed} failed ===`);
     if (failed) process.exitCode = 1;

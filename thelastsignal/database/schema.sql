@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS event_state_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_id TEXT NOT NULL REFERENCES events(id),
     action TEXT NOT NULL
-        CHECK (action IN ('START', 'PAUSE', 'RESUME', 'END')),
+        CHECK (action IN ('START', 'PAUSE', 'RESUME', 'END', 'REOPEN', 'RESET')),
     actor_type TEXT NOT NULL DEFAULT 'ADMIN'
         CHECK (actor_type IN ('ADMIN', 'SYSTEM')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP

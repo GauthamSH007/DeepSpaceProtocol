@@ -3,7 +3,11 @@ const Database = require("better-sqlite3");
 const path = require("path");
 const fs = require("fs");
 
-const databasePath = path.join(__dirname, "lastsignal.db");
+// Tests and local tools can point the app at an isolated SQLite file without
+// changing the normal production database location.
+const databasePath = process.env.DATABASE_PATH
+    ? path.resolve(process.env.DATABASE_PATH)
+    : path.join(__dirname, "lastsignal.db");
 
 // Create or open the database
 const db = new Database(databasePath);

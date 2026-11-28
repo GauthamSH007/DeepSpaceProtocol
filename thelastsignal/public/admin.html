@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MISSION CONTROL | THE LAST SIGNAL</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="admin.js" defer></script>
+</head>
+<body data-page="admin">
+<div class="shell">
+  <div class="page-content">
+  <header class="top">
+    <div class="brand">ELECTRONAUTS · TECHNICAL OPERATIONS</div>
+    <a class="text-link" href="/">← PARTICIPANT ACCESS</a>
+  </header>
+  <header class="hero compact-hero">
+    <div class="orb" aria-hidden="true"></div>
+    <h1>MISSION <span>CONTROL</span></h1>
+    <div class="subtitle">THE LAST SIGNAL // ORGANISER TERMINAL</div>
+  </header>
+
+  <main>
+    <section id="loginPanel" class="panel">
+      <div class="eyebrow">RESTRICTED ACCESS / ORGANISERS</div>
+      <h2>Authenticate, Mission Control.</h2>
+      <p class="muted">Organiser authentication is required to view event operations and participant records.</p>
+      <form id="loginForm">
+        <label class="sr-only" for="adminPassword">Organiser password</label>
+        <input id="adminPassword" class="field" type="password" placeholder="ORGANISER PASSWORD" autocomplete="current-password" required>
+        <button id="loginButton" class="full" type="submit">LOG IN</button>
+      </form>
+      <div id="loginMessage" class="feedback" role="status" aria-live="polite"></div>
+    </section>
+
+    <section id="dashboard" class="hidden" aria-live="polite">
+      <div class="panel dashboard-head">
+        <div class="dashboard-title-row">
+          <div><div class="eyebrow">LIVE EVENT OPERATIONS</div><h2 id="eventName">Loading event…</h2></div>
+          <div class="dashboard-actions"><span id="eventStatus" class="status">CONNECTING</span><span id="connectionState" class="connection-state">CONNECTING…</span><button id="logoutButton" class="secondary" type="button">LOG OUT</button></div>
+        </div>
+        <div id="dashboardMessage" class="feedback" role="status" aria-live="polite"></div>
+        <div class="live-stats metrics">
+          <span>REGISTERED<strong id="registeredCount">—</strong></span>
+          <span>STARTED<strong id="startedCount">—</strong></span>
+          <span>COMPLETED<strong id="completedCount">—</strong></span>
+          <span>NOT STARTED<strong id="notStartedCount">—</strong></span>
+        </div>
+        <div class="row event-controls">
+          <button id="startEventButton" type="button" class="hidden">START EVENT</button>
+          <button id="pauseEventButton" type="button" class="hidden">PAUSE EVENT</button>
+          <button id="resumeEventButton" type="button" class="hidden">RESUME EVENT</button>
+          <button id="endEventButton" type="button" class="secondary hidden">END EVENT</button>
+          <button id="reopenEventButton" type="button" class="hidden">REOPEN EVENT</button>
+          <button id="resetEventButton" type="button" class="danger hidden">RESET EVENT</button>
+          <button id="openReportButton" type="button" class="secondary">OPEN REPORT</button>
+        </div>
+      </div>
+
+      <div class="panel admin-tools">
+        <div class="eyebrow">PARTICIPANT ROSTER</div>
+        <form id="importForm" class="import-form">
+          <label for="csvFile" class="muted">Import CSV (required header: <code>full_name</code>)</label>
+          <div class="row"><input id="csvFile" type="file" accept=".csv,text/csv" required><button id="importButton" type="submit">IMPORT PARTICIPANTS</button>
+            <button id="resetButton" type="button" class="secondary hidden">RESET PARTICIPANTS</button></div>
+        </form>
+        <div id="importMessage" class="feedback" role="status" aria-live="polite"></div>
+      </div>
+
+      <section id="reportSection" class="panel hidden">
+        <div class="report-heading"><div><div class="eyebrow">MISSION REPORT</div><h2>Participant progress &amp; results</h2></div><span id="reportUpdated" class="muted"></span></div>
+        <div class="eyebrow live-heading">PARTICIPANTS</div>
+        <div class="tablewrap"><table><thead><tr><th>PARTICIPANT</th><th>LEVEL</th><th>STATE</th><th>TIME</th></tr></thead><tbody id="participantRows"></tbody></table></div>
+        <div class="eyebrow live-heading">LIVE LEADERBOARD</div>
+        <div class="tablewrap"><table><thead><tr><th>#</th><th>PARTICIPANT</th><th>COMPLETED</th><th>ACTIVE TIME</th></tr></thead><tbody id="leaderboardRows"></tbody></table></div>
+      </section>
+    </section>
+  </main>
+  </div>
+  <footer class="footer" aria-label="Project information">
+    <div class="footer-copyright">© 2026 Deep Space Protocol. All Rights Reserved.</div>
+    <div class="footer-developers">Developed by Meenakshi K &amp; Gautham S H</div>
+    <div class="footer-motto">Explore · Solve · Discover</div>
+  </footer>
+</div>
+</body>
+</html>

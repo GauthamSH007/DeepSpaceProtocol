@@ -86,6 +86,14 @@ async function run() {
 
   const started = await fetchJson("/api/admin/event/start", { method: "POST" }, adminCookie);
   await check("organiser can start the seeded DRAFT event", async () => assert.equal(started.response.status, 200));
+  const lateCsv = new FormData();
+  lateCsv.append("file", new Blob(["full_name\nLate Participant\n"], { type: "text/csv" }), "late.csv");
+  const lateImport = await fetchJson("/api/admin/participants/import", { method: "POST", body: lateCsv }, adminCookie);
+  const rosterWhileActive = await fetchJson("/api/admin/participants", {}, adminCookie);
+  await check("participant import remains blocked outside DRAFT without partial rows", async () => {
+    assert.equal(lateImport.response.status, 400);
+    assert.equal(rosterWhileActive.body.count, 1);
+  });
 
   const join = await fetchJson("/api/participant/join", {
     method: "POST", body: JSON.stringify({ accessId: "integrationtester" })
@@ -123,6 +131,29 @@ async function run() {
     assert.equal(session.body.challenge.sequenceNumber, 2);
   });
 
+  await check("history can revisit an unlocked challenge without changing server progress", async () => {
+    const previous = await fetchJson("/api/participant/session?level=1", {}, participantCookie);
+    assert.equal(previous.response.status, 200);
+    assert.equal(previous.body.viewLevel, 1);
+    assert.equal(previous.body.challenge.sequenceNumber, 1);
+    assert.equal(previous.body.currentLevel, 1);
+  });
+  await check("history requests for locked challenges resolve to the latest unlocked level", async () => {
+    const locked = await fetchJson("/api/participant/session?level=8", {}, participantCookie);
+    assert.equal(locked.response.status, 200);
+    assert.equal(locked.body.viewLevel, 2);
+    assert.equal(locked.body.challenge.sequenceNumber, 2);
+    assert.equal(locked.body.currentLevel, 1);
+  });
+  await check("participant client uses transient feedback, HH:MM:SS and guarded browser history", async () => {
+    const { text } = await fetchText("/app.js");
+    assert.match(text, /function formatDuration\(seconds\)[\s\S]*?join\(\":\"\)/);
+    assert.match(text, /dismissAfter/);
+    assert.match(text, /window\.addEventListener\("popstate"/);
+    assert.match(text, /api\(`\/api\/participant\/session\$\{query\}`\)/);
+    assert.match(text, /writeLevelHistory\(session\.viewLevel/);
+  });
+
   const paused = await fetchJson("/api/admin/event/pause", { method: "POST" }, adminCookie);
   const blockedAnswer = await fetchJson("/api/participant/answer", {
     method: "POST", body: JSON.stringify({ answer: "A" })
@@ -150,6 +181,26 @@ async function run() {
     const dashboard = await fetchJson("/api/admin/dashboard", {}, adminCookie);
     assert.equal(dashboard.body.event.status, "ENDED");
     assert.equal(dashboard.body.completedCount, 1);
+  });
+  await check("completed participants may revisit an unlocked challenge without changing completion", async () => {
+    const prior = await fetchJson("/api/participant/session?level=1", {}, participantCookie);
+    assert.equal(prior.body.status, "COMPLETED");
+    assert.equal(prior.body.viewLevel, 1);
+    assert.equal(prior.body.challenge.sequenceNumber, 1);
+    const stillCompleted = await fetchJson("/api/participant/session", {}, participantCookie);
+    assert.equal(stillCompleted.body.status, "COMPLETED");
+    assert.equal(stillCompleted.body.durationSeconds, session.body.durationSeconds);
+  });
+
+  const participantLogout = await fetchJson("/api/participant/logout", { method: "POST" }, participantCookie);
+  const participantAfterLogout = await fetchJson("/api/participant/session", {}, participantCookie);
+  await check("participant logout invalidates the session while preserving the completed result", async () => {
+    assert.equal(participantLogout.response.status, 200);
+    assert.equal(participantAfterLogout.response.status, 401);
+    const leaderboardAfterLogout = await fetchJson("/api/admin/leaderboard", {}, adminCookie);
+    assert.equal(leaderboardAfterLogout.body.leaderboard.length, 1);
+    assert.equal(leaderboardAfterLogout.body.leaderboard[0].fullName, "Integration Tester");
+    assert.equal(leaderboardAfterLogout.body.leaderboard[0].durationSeconds, session.body.durationSeconds);
   });
 
   const board = await fetchJson("/api/admin/leaderboard", {}, adminCookie);

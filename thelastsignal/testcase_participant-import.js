@@ -1,5 +1,6 @@
 
 const db = require("./database/db");
+const { randomUUID } = require("node:crypto");
 
 const {
     importParticipants,
@@ -71,6 +72,35 @@ try {
         throw error;
     }
 }
+
+console.log("\nTEST 4: Invalid headers and atomic duplicate rejection");
+const beforeInvalid = db.prepare("SELECT count(*) AS n FROM participants").get().n;
+for (const [csv, expected, label] of [
+    ["name\nNew Person", /column named \"full_name\"/, "Invalid CSV header is rejected"],
+    ["full_name\nNew Person\nNewPerson", /Duplicate Mission Access IDs/, "Duplicate generated IDs reject the whole CSV"]
+]) {
+    let rejected = false;
+    try { importParticipants(csv); } catch (error) { rejected = expected.test(error.message); }
+    assert(rejected, label);
+    assert(db.prepare("SELECT count(*) AS n FROM participants").get().n === beforeInvalid,
+        `${label}: no participant rows were partially inserted`);
+}
+
+console.log("\nTEST 5: Existing ID conflicts reject the entire CSV");
+const existingParticipantId = randomUUID();
+const existingRegistrationId = randomUUID();
+db.prepare("INSERT INTO participants (id,full_name) VALUES (?,?)").run(existingParticipantId, "Existing Person");
+db.prepare("INSERT INTO event_participants (id,event_id,participant_id,access_id) VALUES (?,?,?,?)")
+    .run(existingRegistrationId, "last-signal", existingParticipantId, "existingperson");
+const beforeConflict = db.prepare("SELECT count(*) AS n FROM participants").get().n;
+let conflictRejected = false;
+try { importParticipants("full_name\nNew Candidate\nExisting Person"); }
+catch (error) { conflictRejected = /Existing Mission Access ID conflicts/.test(error.message); }
+assert(conflictRejected, "Existing registered Mission Access ID conflict is rejected");
+assert(db.prepare("SELECT count(*) AS n FROM participants").get().n === beforeConflict,
+    "Existing ID conflict inserts none of the other names in that file");
+db.prepare("DELETE FROM event_participants WHERE id=?").run(existingRegistrationId);
+db.prepare("DELETE FROM participants WHERE id=?").run(existingParticipantId);
 
 
 console.log(`\n=== RESULTS: ${passed} passed, ${failed} failed ===`);

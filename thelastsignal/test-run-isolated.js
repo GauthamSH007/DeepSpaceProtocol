@@ -75,6 +75,7 @@ async function main() {
   };
 
   runNode("testcase_migration_reopen.js", env, "migration-reopen");
+  runNode("testcase_migration_event_history_reset.js", env, "migration-event-history-reset");
   runSeed("database/seed.js", env);
   runSeed("database/seed-event.js", env);
 
@@ -95,7 +96,10 @@ async function main() {
   runNode("testcase_phase6_final2.js", env, "phase-6-final");
   runNode("testcase_phase7.js", env, "phase-7");
   runNode("testcase_frontend-integration.js", env, "frontend-integration");
+  runNode("testcase_participant-ui.js", env, "participant-ui");
+  runNode("testcase_admin-ui.js", env, "admin-ui");
   runNode("testcase_event_recovery.js", env, "event-recovery");
+  runNode("testcase_event_reset.js", env, "event-reset");
 
   allPassed = true;
   const passed = suiteResults.reduce((sum, item) => sum + item.passed, 0);

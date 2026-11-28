@@ -8,6 +8,7 @@ const path = require("path");
 const { importParticipants } = require("../services/participant-import");
 
 const db = require("../database/db");
+const realtime = require("../services/realtime");
 
 const {
     verifyAdminPassword,
@@ -153,6 +154,12 @@ router.post("/logout", (req, res) => {
 // All admin routes declared below this line require authentication
 router.use(requireAdmin);
 
+// Authenticated organiser live dashboard stream.
+router.get("/events", (req, res) => {
+    const token = getSessionToken(req);
+    realtime.connectAdmin(req, res, token);
+});
+
 // Import participants through a CSV file
 router.post("/participants/import", (req, res, next) => {
 
@@ -190,6 +197,7 @@ router.post("/participants/import", (req, res, next) => {
         const csvContent = req.file.buffer.toString("utf8");
 
         const importedCount = importParticipants(csvContent);
+        realtime.broadcastDashboard();
 
         return res.json({
             success: true,
@@ -292,6 +300,7 @@ router.post("/participants/reset", (req, res) => {
         });
 
         const result = resetParticipants();
+        realtime.broadcastDashboard();
 
         return res.json({
             success: true,
@@ -461,6 +470,8 @@ router.get("/event", (req, res) => {
                 name: event.name,
                 status: event.status
             },
+            canReopen: canReopenEvent(EVENT_ID),
+            canReset: canResetEvent(EVENT_ID),
             challenges: challenges.map((c) => ({
                 sequenceNumber: c.sequence_number,
                 id: c.id,
@@ -527,49 +538,181 @@ router.get("/leaderboard", (req, res) => {
 
 // Helper: validate and execute an event state transition
 function transitionEvent(EVENT_ID, fromStatus, toStatus, action, actorType = "ADMIN") {
+    const transition = db.transaction(() => {
+        const event = db.prepare(`SELECT id, status FROM events WHERE id = ?`).get(EVENT_ID);
+        if (!event) throw new Error("Event not found.");
+        if (event.status !== fromStatus) {
+            throw new Error(`Cannot ${action.toLowerCase()} event: current status is "${event.status}", expected "${fromStatus}".`);
+        }
 
-    const event = db.prepare(`SELECT id, status FROM events WHERE id = ?`).get(EVENT_ID);
+        const now = new Date().toISOString();
+        const timestampField = action === "START" ? "started_at"
+            : action === "PAUSE" ? "paused_at"
+                : action === "END" ? "ended_at" : null;
+        const update = timestampField
+            ? db.prepare(`UPDATE events SET status = ?, ${timestampField} = ? WHERE id = ? AND status = ?`).run(toStatus, now, EVENT_ID, fromStatus)
+            : db.prepare(`UPDATE events SET status = ? WHERE id = ? AND status = ?`).run(toStatus, EVENT_ID, fromStatus);
+        if (update.changes !== 1) throw new Error("Event state changed before the transition completed.");
 
-    if (!event) {
-        throw new Error("Event not found.");
-    }
-
-    if (event.status !== fromStatus) {
-        throw new Error(
-            `Cannot ${action.toLowerCase()} event: current status is "${event.status}", expected "${fromStatus}".`
-        );
-    }
-
-    const now = new Date().toISOString();
-
-    const updateFields = {
-        ACTIVE: "started_at",
-        PAUSED: "paused_at",
-        ENDED: "ended_at"
-    };
-
-    const timestampField = updateFields[toStatus];
-
-    if (timestampField) {
         db.prepare(`
-            UPDATE events
-            SET status = ?, ${timestampField} = ?
-            WHERE id = ? AND status = ?
-        `).run(toStatus, now, EVENT_ID, fromStatus);
-    } else {
-        db.prepare(`UPDATE events SET status = ? WHERE id = ? AND status = ?`).run(toStatus, EVENT_ID, fromStatus);
-    }
-
-    db.prepare(`
-        INSERT INTO event_state_history (event_id, action, actor_type, created_at)
-        VALUES (?, ?, ?, ?)
-    `).run(EVENT_ID, action, actorType, now);
-
-    return {
-        id: EVENT_ID,
-        status: toStatus
-    };
+            INSERT INTO event_state_history (event_id, action, actor_type, created_at)
+            VALUES (?, ?, ?, ?)
+        `).run(EVENT_ID, action, actorType, now);
+        return { id: EVENT_ID, status: toStatus };
+    });
+    return transition.immediate();
 }
+
+function latestEventHistory(EVENT_ID) {
+    return db.prepare(`
+        SELECT action, actor_type FROM event_state_history
+        WHERE event_id = ? ORDER BY id DESC LIMIT 1
+    `).get(EVENT_ID);
+}
+
+function canReopenEvent(EVENT_ID) {
+    const event = db.prepare("SELECT status FROM events WHERE id = ?").get(EVENT_ID);
+    const latest = latestEventHistory(EVENT_ID);
+    return Boolean(event && event.status === "ENDED" && latest && latest.action === "END" && latest.actor_type === "ADMIN");
+}
+
+function canResetEvent(EVENT_ID) {
+    const event = db.prepare(`SELECT status, started_at, paused_at, ended_at, winner_event_participant_id
+        FROM events WHERE id = ?`).get(EVENT_ID);
+    if (!event) return false;
+    const latest = latestEventHistory(EVENT_ID);
+    return !(event.status === "DRAFT" && !event.started_at
+        && !event.paused_at && !event.ended_at && !event.winner_event_participant_id
+        && latest?.action === "RESET");
+}
+
+// Emergency recovery: only the most recent manual organiser END is recoverable.
+router.post("/event/reopen", (req, res) => {
+    const EVENT_ID = "last-signal";
+    try {
+        const reopen = db.transaction(() => {
+            const event = db.prepare("SELECT id, status FROM events WHERE id = ?").get(EVENT_ID);
+            if (!event) {
+                const error = new Error("Event not found.");
+                error.statusCode = 404;
+                throw error;
+            }
+            if (event.status !== "ENDED") {
+                const error = new Error(`Only an ENDED event can be reopened. Current status: ${event.status}.`);
+                error.statusCode = 409;
+                throw error;
+            }
+
+            const latest = latestEventHistory(EVENT_ID);
+            if (!latest || latest.action !== "END" || latest.actor_type !== "ADMIN") {
+                const error = new Error("This event ended automatically or its latest termination was not a manual organiser END; it cannot be reopened.");
+                error.statusCode = 409;
+                throw error;
+            }
+
+            const now = new Date().toISOString();
+            const update = db.prepare(`
+                UPDATE events SET status = 'ACTIVE'
+                WHERE id = ? AND status = 'ENDED'
+            `).run(EVENT_ID);
+            if (update.changes !== 1) {
+                const error = new Error("Event state changed before recovery completed. Refresh Mission Control and try again.");
+                error.statusCode = 409;
+                throw error;
+            }
+            db.prepare(`
+                INSERT INTO event_state_history (event_id, action, actor_type, created_at)
+                VALUES (?, 'REOPEN', 'ADMIN', ?)
+            `).run(EVENT_ID, now);
+            return { id: EVENT_ID, status: "ACTIVE" };
+        });
+
+        const result = reopen.immediate();
+        realtime.broadcastEventState("ACTIVE", "Emergency recovery complete. The event is reopened; unfinished participants may continue.");
+        return res.json({ success: true, message: "Event reopened. Existing progress and results were preserved.", event: result });
+    } catch (error) {
+        return res.status(error.statusCode || 409).json({ error: error.message });
+    }
+});
+
+// RESET EVENT is distinct from participant-only reset and emergency REOPEN.
+// It resets lifecycle state and progress while preserving registrations and history.
+router.post("/event/reset", (req, res) => {
+    const EVENT_ID = "last-signal";
+    try {
+        const reset = db.transaction(() => {
+            const event = db.prepare(`
+                SELECT id, status, started_at, paused_at, ended_at, winner_event_participant_id
+                FROM events WHERE id = ?
+            `).get(EVENT_ID);
+            if (!event) {
+                const error = new Error("Event not found.");
+                error.statusCode = 404;
+                throw error;
+            }
+
+            const latest = latestEventHistory(EVENT_ID);
+            const alreadyFresh = event.status === "DRAFT"
+                && !event.started_at && !event.paused_at && !event.ended_at
+                && !event.winner_event_participant_id && latest?.action === "RESET";
+            if (alreadyFresh) {
+                const error = new Error("The event is already reset and ready in DRAFT.");
+                error.statusCode = 409;
+                throw error;
+            }
+
+            const now = new Date().toISOString();
+            const preservedRegistrations = db.prepare(`
+                SELECT count(*) AS count FROM event_participants WHERE event_id = ?
+            `).get(EVENT_ID).count;
+
+            // Submissions reference attempts; remove them first, then attempts.
+            // Registrations and participant identities remain untouched.
+            db.prepare(`
+                DELETE FROM submissions
+                WHERE attempt_id IN (
+                    SELECT a.id FROM attempts a
+                    JOIN event_participants ep ON ep.id = a.event_participant_id
+                    WHERE ep.event_id = ?
+                )
+            `).run(EVENT_ID);
+            db.prepare(`
+                DELETE FROM attempts
+                WHERE event_participant_id IN (SELECT id FROM event_participants WHERE event_id = ?)
+            `).run(EVENT_ID);
+
+            const updated = db.prepare(`
+                UPDATE events
+                SET status = 'DRAFT', started_at = NULL, paused_at = NULL,
+                    ended_at = NULL, winner_event_participant_id = NULL
+                WHERE id = ? AND status = ?
+            `).run(EVENT_ID, event.status);
+            if (updated.changes !== 1) {
+                const error = new Error("Event state changed before reset completed. Refresh Mission Control and try again.");
+                error.statusCode = 409;
+                throw error;
+            }
+            db.prepare(`
+                INSERT INTO event_state_history (event_id, action, actor_type, created_at)
+                VALUES (?, 'RESET', 'ADMIN', ?)
+            `).run(EVENT_ID, now);
+            return { id: EVENT_ID, status: "DRAFT", preservedRegistrations };
+        });
+
+        const result = reset.immediate();
+        realtime.broadcastEventState("DRAFT", "Mission Control reset the event to DRAFT. Your previous progress has been cleared; your registration and Mission Access ID are preserved.", "RESET");
+        return res.json({
+            success: true,
+            message: `Event reset to DRAFT. ${result.preservedRegistrations} registration(s) and Mission Access ID(s) were preserved; participant attempts and submissions were cleared.`,
+            event: { id: result.id, status: result.status, canReset: false },
+            preservedCount: result.preservedRegistrations
+        });
+    } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
+        console.error("Event reset error:", error.message);
+        return res.status(500).json({ error: "Unable to reset the event. No changes were committed." });
+    }
+});
 
 // Start event: DRAFT -> ACTIVE
 router.post("/event/start", (req, res) => {
@@ -579,6 +722,7 @@ router.post("/event/start", (req, res) => {
     try {
 
         const result = transitionEvent(EVENT_ID, "DRAFT", "ACTIVE", "START");
+        realtime.broadcastEventState("ACTIVE");
 
         return res.json({
             success: true,
@@ -605,6 +749,7 @@ router.post("/event/pause", (req, res) => {
     try {
 
         const result = transitionEvent(EVENT_ID, "ACTIVE", "PAUSED", "PAUSE");
+        realtime.broadcastEventState("PAUSED");
 
         return res.json({
             success: true,
@@ -631,6 +776,7 @@ router.post("/event/resume", (req, res) => {
     try {
 
         const result = transitionEvent(EVENT_ID, "PAUSED", "ACTIVE", "RESUME");
+        realtime.broadcastEventState("ACTIVE");
 
         return res.json({
             success: true,
@@ -660,6 +806,7 @@ router.post("/event/end", (req, res) => {
     try {
 
         const result = transitionEvent(EVENT_ID, "ACTIVE", "ENDED", "END");
+        realtime.broadcastEventState("ENDED");
 
         return res.json({
             success: true,
